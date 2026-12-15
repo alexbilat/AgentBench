@@ -1,34 +1,36 @@
 # AgentBench
 
-An Electron application with React and TypeScript
+A desktop dashboard built with Electron, React and TypeScript.
 
-## Recommended IDE Setup
-
-- [VSCode](https://code.visualstudio.com/) + [ESLint](https://marketplace.visualstudio.com/items?itemName=dbaeumer.vscode-eslint) + [Prettier](https://marketplace.visualstudio.com/items?itemName=esbenp.prettier-vscode)
-
-## Project Setup
-
-### Install
+## Getting started
 
 ```bash
-$ npm install
+npm install
+npm run dev
 ```
 
-### Development
+## Scripts
 
-```bash
-$ npm run dev
+| Command             | What it does                                                |
+| ------------------- | ----------------------------------------------------------- |
+| `npm run dev`       | Start the app with hot reload                               |
+| `npm run lint`      | Lint with ESLint                                            |
+| `npm run typecheck` | Type-check main, preload and UI                             |
+| `npm run format`    | Format with Prettier                                        |
+| `npm run build:win` | Build a Windows installer (also `build:mac`, `build:linux`) |
+
+## Project structure
+
+```
+src/
+  main/       Electron main process (windows, IPC handlers)
+  preload/    Safe bridge exposing `window.api` to the UI
+  renderer/   React UI
+    src/components/   Reusable components
+resources/    App icon
+build/        Packaging assets for electron-builder
 ```
 
-### Build
+## License
 
-```bash
-# For windows
-$ npm run build:win
-
-# For macOS
-$ npm run build:mac
-
-# For Linux
-$ npm run build:linux
-```
+MIT
