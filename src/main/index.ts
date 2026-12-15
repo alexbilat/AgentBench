@@ -49,8 +49,8 @@ app.whenReady().then(() => {
     optimizer.watchWindowShortcuts(window)
   })
 
-  // IPC test
-  ipcMain.on('ping', () => console.log('pong'))
+  // IPC handlers
+  ipcMain.handle('app:getVersion', () => app.getVersion())
 
   createWindow()
 
