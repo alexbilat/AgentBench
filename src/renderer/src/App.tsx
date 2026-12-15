@@ -1,34 +1,34 @@
-import Versions from './components/Versions'
-import electronLogo from './assets/electron.svg'
+import { useState } from 'react'
+
+// A TypeScript "union type": the button color can ONLY be one of these strings.
+// Try writing setColor('blue') below — TypeScript will flag it as an error.
+type ButtonColor = 'gray' | 'red' | 'green'
 
 function App(): React.JSX.Element {
-  const ipcHandle = (): void => window.electron.ipcRenderer.send('ping')
+  // React state: `color` holds the current value, `setColor` changes it.
+  // Changing state makes React re-draw the button with the new color.
+  const [color, setColor] = useState<ButtonColor>('gray')
+
+  const handleClick = (): void => {
+    // First click (gray) -> red. After that, flip between red and green.
+    setColor(color === 'red' ? 'green' : 'red')
+  }
 
   return (
-    <>
-      <img alt="logo" className="logo" src={electronLogo} />
-      <div className="creator">Powered by electron-vite</div>
-      <div className="text">
-        Build an Electron app with <span className="react">React</span>
-        &nbsp;and <span className="ts">TypeScript</span>
-      </div>
-      <p className="tip">
-        Please try pressing <code>F12</code> to open the devTool
-      </p>
-      <div className="actions">
-        <div className="action">
-          <a href="https://electron-vite.org/" target="_blank" rel="noreferrer">
-            Documentation
-          </a>
-        </div>
-        <div className="action">
-          <a target="_blank" rel="noreferrer" onClick={ipcHandle}>
-            Send IPC
-          </a>
-        </div>
-      </div>
-      <Versions></Versions>
-    </>
+    <button
+      onClick={handleClick}
+      style={{
+        backgroundColor: color,
+        color: 'white',
+        fontSize: '24px',
+        padding: '20px 40px',
+        border: 'none',
+        borderRadius: '12px',
+        cursor: 'pointer'
+      }}
+    >
+      Click me ({color})
+    </button>
   )
 }
 
