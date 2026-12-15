@@ -1,4 +1,4 @@
-appId: com.electron.app
+appId: com.agentbench.app
 productName: AgentBench
 directories:
   buildResources: build
