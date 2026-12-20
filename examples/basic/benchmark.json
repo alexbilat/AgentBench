@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "id": "basic-sum-fix",
+  "name": "Fix the off-by-one in sumTo",
+  "task": {
+    "prompt": "sumTo(n) should return 1 + 2 + ... + n, but it is off by one. Fix it so `node check.js` passes.",
+    "repository": { "path": "examples/basic/repo", "commit": "HEAD" }
+  },
+  "competitors": [
+    { "id": "fixer", "adapter": "mock-fixer", "model": "mock-model-a" },
+    { "id": "broken", "adapter": "mock-broken", "model": "mock-model-b" }
+  ],
+  "limits": { "timeoutSeconds": 300 }
+}
