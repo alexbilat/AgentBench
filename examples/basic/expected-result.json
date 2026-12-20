@@ -1,0 +1,70 @@
+{
+  "benchmarkId": "basic-sum-fix",
+  "configSnapshot": {
+    "version": 1,
+    "id": "basic-sum-fix",
+    "name": "Fix the off-by-one in sumTo",
+    "task": {
+      "prompt": "sumTo(n) should return 1 + 2 + ... + n, but it is off by one. Fix it so `node check.js` passes.",
+      "repository": {
+        "path": "examples/basic/repo",
+        "commit": "HEAD"
+      }
+    },
+    "competitors": [
+      {
+        "id": "fixer",
+        "adapter": "mock-fixer",
+        "model": "mock-model-a"
+      },
+      {
+        "id": "broken",
+        "adapter": "mock-broken",
+        "model": "mock-model-b"
+      }
+    ],
+    "limits": {
+      "timeoutSeconds": 300
+    }
+  },
+  "containsMockResults": true,
+  "runs": [
+    {
+      "competitorId": "fixer",
+      "adapterId": "mock-fixer",
+      "model": "mock-model-a",
+      "source": "mock",
+      "status": "succeeded",
+      "patch": "--- a/sum.js\n+++ b/sum.js\n@@ -1,6 +1,6 @@\n // Intentional bug for the example benchmark: the loop stops one short of n.\n export function sumTo(n) {\n   let total = 0\n-  for (let i = 1; i < n; i++) total += i\n+  for (let i = 1; i <= n; i++) total += i\n   return total\n }\n",
+      "logs": [
+        "[mock-fixer] model=mock-model-a",
+        "[mock-fixer] read sum.js",
+        "[mock-fixer] changed loop bound from < to <="
+      ],
+      "error": null,
+      "metrics": {},
+      "startedAt": "2026-01-01T00:00:02.000Z",
+      "finishedAt": "2026-01-01T00:00:03.000Z",
+      "durationMs": 1000
+    },
+    {
+      "competitorId": "broken",
+      "adapterId": "mock-broken",
+      "model": "mock-model-b",
+      "source": "mock",
+      "status": "failed",
+      "patch": null,
+      "logs": [
+        "[mock-broken] model=mock-model-b",
+        "[mock-broken] gave up"
+      ],
+      "error": "Mock agent could not produce a patch",
+      "metrics": {},
+      "startedAt": "2026-01-01T00:00:04.000Z",
+      "finishedAt": "2026-01-01T00:00:05.000Z",
+      "durationMs": 1000
+    }
+  ],
+  "startedAt": "2026-01-01T00:00:01.000Z",
+  "finishedAt": "2026-01-01T00:00:06.000Z"
+}
