@@ -6,10 +6,21 @@ import icon from '../../resources/icon.png?asset'
 function createWindow(): void {
   // Create the browser window.
   const mainWindow = new BrowserWindow({
-    width: 900,
-    height: 670,
+    width: 1280,
+    height: 820,
+    minWidth: 900,
+    minHeight: 560,
     show: false,
     autoHideMenuBar: true,
+    // Matches --bg in the renderer's base.css.
+    backgroundColor: '#08090b',
+    // Windows only: draw the window buttons over the app instead of a separate title bar.
+    ...(process.platform === 'win32'
+      ? {
+          titleBarStyle: 'hidden' as const,
+          titleBarOverlay: { color: '#08090b', symbolColor: '#a4abb6', height: 40 }
+        }
+      : {}),
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
