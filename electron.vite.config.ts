@@ -11,6 +11,8 @@ export default defineConfig({
         '@renderer': resolve('src/renderer/src')
       }
     },
-    plugins: [react()]
+    plugins: [react()],
+    // Inlined fonts would be data: URLs, which the page's CSP blocks.
+    build: { assetsInlineLimit: 0 }
   }
 })
