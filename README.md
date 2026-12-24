@@ -43,10 +43,22 @@ examples/     Sample benchmark config, fixture repo and the expected structured 
 competitor through its `AgentAdapter` (`runBenchmark`). See `examples/basic/benchmark.json` for
 the format and `examples/basic/expected-result.json` for the output.
 
-Only two **mock** agents exist so far (`mock-fixer` succeeds, `mock-broken` fails). Every run is
+Two **mock** agents exist so far (`mock-fixer` succeeds, `mock-broken` fails). Every run is
 labelled with `source: "mock" | "real"`, and results carry `containsMockResults`, so mock output
-is never mistaken for real benchmark evidence. Docker isolation, real providers and test
-evaluation of patches are not implemented yet.
+is never mistaken for real benchmark evidence. Real providers and test evaluation of patches are
+not implemented yet.
+
+`dockerAgent` runs a command in a new container per competitor, returns its output as `logs` and
+removes the container. Docker must be running. Pass it to `runBenchmark` and configure it with:
+
+```json
+{
+  "id": "a",
+  "adapter": "docker",
+  "model": "none",
+  "options": { "image": "alpine", "command": ["echo", "hello"] }
+}
+```
 
 ## Desktop interface
 

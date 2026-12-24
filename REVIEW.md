@@ -1,98 +1,69 @@
-# Dashboard review
+# Review of latest changes
 
-Reviewed 2026-12-22 against HEAD `fe386e8`, including staged and unstaged changes and all
-untracked renderer components, simulation data, and tests. This replaces the review of the
-earlier yellow design. Implementation files were not modified.
+Re-reviewed 2026-12-24 at HEAD `5be0ffe`, including the uncommitted Docker adapter,
+integration and cleanup tests, core export, README, and architecture guide.
+Only `REVIEW.md` was edited during this review.
 
-Read `HANDOFF.md`, `README.md`, the dashboard specification in `../AgentBench/AGENTS.md`
-(especially "Current step - Static dashboard outline"), and `../AgentBench/GLOSSARY.md`.
-The handoff supersedes the old appearance, terminology, and prohibition on Run and Results
-views. Those differences are not findings. The redesign brief referenced by the handoff was
-not found in the checkout or supplied during this review; full compliance with that brief
-could not be established. The current design was assessed against the handoff's stated scope.
+Read the handoff, previous findings, implementation and tests, adapter/runner contracts,
+and relevant documentation. The scope is the simple Docker command runner described in the
+README. Repository preparation, provider integration, patch collection, grading, persistence,
+and UI engine integration remain outside this change.
 
 ## Standards and correctness
 
-### S1. [P2] Preserve replay controls when paused at the beginning
+No outstanding actionable findings.
 
-**Location:** `src/renderer/src/components/BenchmarkPage.tsx:35`, and the conditional workspace
-rendering in the same component.
+- **Resolved: interrupted-run cleanup.** Every Docker execution failure now attempts forced
+  container removal, including output-buffer overflow. Cleanup has a 30-second timeout.
+  Cleanup rejection is caught and reported as an additional diagnostic while retaining the
+  original failure and captured logs.
+- **Resolved: stream boundaries.** Stdout and stderr are split separately. Unterminated output
+  from the two streams no longer becomes an invented combined line.
+- The adapter remains independent of Electron and React and uses the existing engine contract.
+  No new material architecture or correctness issues found.
 
-**Reproduction, confirmed in the rebuilt Electron app:**
+Independently repeated the previous real-Docker reproduction:
+`head -c 11000000 /dev/zero; sleep 5` with a one-second limit. The adapter returned the
+output-limit failure after approximately 616 ms, and no new running or stopped container
+remained. An actual run of `printf out; printf err >&2` returned `logs: ['out', 'err']`.
 
-1. From Overview, select **Watch run**.
-2. Pause after the clock advances.
-3. Set **Replay position** to `0`.
+## Specification and documentation
 
-**Actual:** The timeline, transport, and both activity panes disappear. The page displays
-"Ready to run" and a Run simulation button. The Space playback handler is also removed.
-The user cannot continue scrubbing forward from the beginning without restarting playback.
+No outstanding actionable findings within the documented command-runner scope.
 
-**Cause:** `started` is inferred from `time > 0 || playing`. A launched replay paused at zero
-therefore becomes indistinguishable from a replay that has never started.
+- **Resolved: lifecycle behavior.** New regressions cover output-overflow cleanup, early timeout,
+  and cleanup failure with retained evidence.
+- **Resolved: architecture guide.** The guide and diagram include the Docker adapter and
+  distinguish its timeout handling from the runner's lack of general timeout enforcement.
+  Its lack of repository access and patch collection is explicit.
+- The prior dashboard replay fix remains resolved. Its Setup and Overview interaction
+  regressions still pass.
 
-**Required change:** Track whether the replay has been opened/launched independently of its
-clock and playing state, or otherwise retain its workspace at paused zero. Preserve the initial
-ready state when appropriate. Add an interaction regression for launch -> pause -> seek zero ->
-seek forward -> play, asserting that the timeline and both panes remain available and both runs
-stay synchronized. Cover the same boundary after opening the run directly from Overview.
-
-No other material documented-standard violations or architecture smells found. The engine
-remains independent of Electron and React; there are no new engine calls or IPC methods.
-Renderer-local simulation data, replay snapshots, screen components, shared controls, and CSS
-tokens provide understandable boundaries for this demo. The new packages are development
-dependencies, and the production renderer builds with its fonts as separate assets.
-
-## Specification and functionality
-
-### P1. [P2] Paused seeking to zero breaks the promised seekable timeline
-
-**Location:** `src/renderer/src/components/BenchmarkPage.tsx:35`.
-
-`HANDOFF.md` requires "both agents on one shared, seekable timeline above two resizable activity
-panes." Seeking to zero while paused removes all three instead of displaying the initial
-snapshot. Reproduction and required correction are described in S1. This is the same defect,
-identified independently on both review axes.
-
-No other material discrepancies found within the documented simulation scope. Unsupported
-benchmarks explain why they cannot launch; the sumTo setup explains that edits do not affect
-the fixed script. Results label invented metrics and scripted judgments, keep judgments apart
-from check outcomes, and link findings to the correct patched lines. Missing engine integration
-and persistence are disclosed limitations rather than requested changes.
-
-## Visual quality
-
-Inspected the rebuilt Windows app at its default 1280 x 820 window size: Overview, Setup, Run,
-Results, comparison tables, patches, and a finding's highlighted evidence. Typography, spacing,
-dark surfaces, borders, status colors, and action hierarchy are consistent. The shared timeline
-and matching A/B labels connect the activity and results clearly. No additional visual finding
-was confirmed at this size.
-
-Minimum-size layout was not verified: attempted native window resizing through the desktop
-tool did not change the window dimensions. This review does not establish smaller-window,
-screen-reader, full keyboard-only, macOS/Linux, or packaged-installer quality.
+The latest changes do not alter renderer layout or styling. No fresh visual pass was performed.
+The previous default-size visual review remains applicable; minimum window size, screen-reader
+behavior, and full keyboard-only behavior remain unverified. The separate redesign brief
+referenced by the handoff is still unavailable, so full compliance with that source is unverified.
 
 ## Verification
 
-Windows, Node `v24.21.0`:
+Windows, Node `v24.21.0`, with Docker running:
 
 | Check | Result |
 | --- | --- |
-| `npm run build` | Passed both TypeScript checks and all Electron/Vite production bundles. |
-| `npm test` | Passed: 34 tests in 6 files. Existing interaction tests do not cover paused seeking to zero. |
-| `npm run lint` | Exit 0; 0 errors and 754 Prettier line-ending warnings. |
+| `npm run build` | Passed both TypeScript projects and all Electron/Vite bundles. |
+| `npm test` | Passed: 41 tests in 8 files, including real Docker regressions and cleanup-failure coverage. |
+| Independent Docker test-file rerun | Passed: 5 tests across both Docker test files. |
+| `npm run lint` | Exit 0; 0 errors and 750 existing Prettier line-ending warnings. |
 | `npx eslint . --no-cache --rule 'prettier/prettier: [warn, {endOfLine: auto}]' --max-warnings 0` | Passed without warnings. |
-| `npx prettier --check src README.md HANDOFF.md package.json package-lock.json electron.vite.config.ts --end-of-line auto` | Passed. |
 | `git diff --check HEAD` | Passed; Git separately emitted LF/CRLF checkout notices. |
-| Simulation evidence | Applied both patches to the fixture source entirely in memory and executed the resulting functions. Before-lines match `examples/basic/repo/sum.js`; outputs for inputs 0, 1, 4 are A: 0, 1, 10 and B: 0, 1, 6, agreeing with Results. |
-| Live Electron interactions | Opened and paused the replay, sought to zero and reproduced S1; opened Results, skipped to completion, followed a finding and confirmed its diff line highlights; opened Setup. |
+| Previous output-overflow reproduction | Passed: failure returned with no review container remaining. |
+| Unterminated stdout/stderr reproduction | Passed: separate `out` and `err` log entries. |
 
-The preview process logged Chromium cache access-denied warnings while another app instance
-was already running; the reviewed window rendered and remained interactive. Renderer console
-errors were not separately monitored. Build output and tool caches may have been refreshed;
-the only authored file change from this review is `REVIEW.md`.
+The cleanup-failure unit test confirms retained evidence and a finite timeout passed to the
+cleanup subprocess; it does not simulate a Docker daemon stall for the full 30 seconds.
+No installers or macOS/Linux execution were tested. Implementation files were not modified.
 
-Standards/correctness: 1 finding, S1. Spec: 1 finding, P1. Both identify the same replay defect;
-there is one unique required implementation change.
+Standards/correctness: 0 outstanding findings. Spec/documentation: 0 outstanding findings.
+All previously requested changes are resolved within the reviewed scope.
 
-CHANGES_REQUIRED
+APPROVED
