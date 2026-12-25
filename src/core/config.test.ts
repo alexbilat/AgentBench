@@ -54,6 +54,18 @@ describe('parseConfig', () => {
     expect(problemsOf(c)[0]).toMatch(/^competitors\[0\]: .*temperature/)
   })
 
+  it('accepts reference links, but only http(s) ones without credentials', () => {
+    const c = validConfig()
+    c.task.links = ['https://example.com/issues/1?tab=a#comment']
+    expect(parseConfig(c).task.links).toEqual(c.task.links)
+    c.task.links = ['file:///etc/passwd', 'nope', 'https://user:secret@example.com']
+    expect(problemsOf(c)).toEqual([
+      'task.links[0]: Must be an http(s) URL',
+      'task.links[1]: Must be an http(s) URL',
+      'task.links[2]: Must not contain a username or password'
+    ])
+  })
+
   it('requires at least two competitors', () => {
     const c = validConfig()
     c.competitors.pop()

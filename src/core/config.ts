@@ -3,6 +3,14 @@ import { z } from 'zod'
 
 const nonEmpty = z.string().trim().min(1, 'Must be a non-empty string')
 
+/** A public page. Links are shown to the agent and kept in results, so they must not hold secrets. */
+const link = z
+  .url({ protocol: /^https?$/, error: 'Must be an http(s) URL', abort: true })
+  .refine((url) => {
+    const { username, password } = new URL(url)
+    return !username && !password
+  }, 'Must not contain a username or password')
+
 const competitorSchema = z.strictObject({
   id: nonEmpty,
   adapter: nonEmpty,
@@ -20,7 +28,9 @@ export const benchmarkConfigSchema = z
       repository: z.strictObject({
         path: nonEmpty,
         commit: nonEmpty
-      })
+      }),
+      /** Reference pages for the agent, such as the issue being fixed. */
+      links: z.array(link).optional()
     }),
     competitors: z.array(competitorSchema).min(2, 'A benchmark needs at least 2 competitors'),
     limits: z.strictObject({
