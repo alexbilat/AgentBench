@@ -1,7 +1,11 @@
 import { execFileSync } from 'node:child_process'
-import { expect, it } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, expect, it } from 'vitest'
 import type { AgentRunOutput } from './adapter'
 import { dockerAgent } from './docker-agent'
+import { commitFixture } from './git-fixture'
 
 const docker = (...args: string[]): string =>
   execFileSync('docker', args, { encoding: 'utf8', stdio: 'pipe' })
@@ -14,17 +18,27 @@ function dockerIsRunning(): boolean {
   }
 }
 
-const run = (script: string, timeoutSeconds = 60): Promise<AgentRunOutput> =>
+let repo: string
+beforeAll(() => {
+  repo = mkdtempSync(join(tmpdir(), 'agentbench-test-'))
+  commitFixture(repo)
+})
+afterAll(() => rmSync(repo, { recursive: true, force: true, maxRetries: 10 }))
+
+const PROMPT = 'Fix "it" & $HOME `now`\n\n--flag \'été\' 🙂'
+const runImage = (
+  image: string,
+  command: string[],
+  timeoutSeconds = 60,
+  commit = 'HEAD'
+): Promise<AgentRunOutput> =>
   dockerAgent.run({
-    task: { prompt: 'p', repository: { path: 'repo', commit: 'HEAD' } },
-    competitor: {
-      id: 'c',
-      adapter: 'docker',
-      model: 'm',
-      options: { image: 'alpine', command: ['sh', '-c', script] }
-    },
+    task: { prompt: PROMPT, repository: { path: repo, commit } },
+    competitor: { id: 'c', adapter: 'docker', model: 'm', options: { image, command } },
     limits: { timeoutSeconds }
   })
+const run = (script: string, timeoutSeconds?: number): Promise<AgentRunOutput> =>
+  runImage('alpine', ['sh', '-c', script], timeoutSeconds)
 
 const itDocker = it.skipIf(!dockerIsRunning())
 const leftovers = (): string => docker('ps', '--all', '--quiet', '--filter', 'name=agentbench-')
@@ -64,7 +78,7 @@ itDocker(
 )
 
 itDocker(
-  'reports a timeout that hits before the container exists',
+  'reports a timeout that hits before the command has started',
   async () => {
     expect(await run('sleep 20', 0.001)).toEqual({
       status: 'failed',
@@ -79,6 +93,81 @@ itDocker(
   'keeps unterminated stdout and stderr lines apart',
   async () => {
     expect((await run('printf out; printf err >&2')).logs).toEqual(['out', 'err'])
+  },
+  60_000
+)
+
+itDocker(
+  'puts the repository and the task in the container before the command starts',
+  async () => {
+    const result = await run(
+      `pwd; ls -A; cat sum.sh; test -x sum.sh && echo executable; readlink link; readlink outside
+      cat /agentbench/prompt.md; echo; grep -c timeLimitSeconds /agentbench/task.json`
+    )
+    expect(result).toEqual({
+      status: 'succeeded',
+      logs: [
+        ...['/workspace', '.git', '.gitattributes', 'crlf.txt', 'link', 'outside', 'sub', 'sum.sh'],
+        ...['echo 1', 'executable', 'sum.sh', '../../../etc/hostname'],
+        ...PROMPT.split('\n').filter(Boolean),
+        '1'
+      ]
+    })
+  },
+  60_000
+)
+
+itDocker(
+  'gives a clean git repository, whatever the image user or its own /workspace content',
+  async () => {
+    // The image's entrypoint is git, so an alias is the way to run several commands.
+    const script = [
+      ...['id -un', 'git status --porcelain', 'git log --format=%s --all', 'git fsck --full'],
+      ...['git config user.name a', 'git config user.email a@a', 'echo 2 >>sum.sh', 'touch new'],
+      ...['git add .', 'git commit --quiet --message change', 'git diff --name-status HEAD~']
+    ].join(' && ')
+    // This image has a non-root user, and another repository where the workspace goes.
+    const tag = 'agentbench-test-image'
+    const dockerfile = [
+      'FROM alpine/git',
+      'RUN adduser -D -u 4321 tester && mkdir /workspace && cd /workspace && git init',
+      'RUN cd /workspace && echo old >answer && echo old >stale && git add answer',
+      'RUN cd /workspace && git -c user.name=a -c user.email=a@a commit -m old && git tag old',
+      'USER tester'
+    ].join('\n')
+    execFileSync('docker', ['build', '--quiet', '--tag', tag, '-'], {
+      input: dockerfile,
+      stdio: 'pipe'
+    })
+    try {
+      for (const [image, user] of [
+        ['alpine/git', 'root'],
+        [tag, 'tester']
+      ]) {
+        expect(await runImage(image, ['-c', `alias.check=!${script}`, 'check'])).toEqual({
+          status: 'succeeded',
+          logs: [user, 'Benchmark baseline', 'A\tnew', 'M\tsum.sh']
+        })
+      }
+    } finally {
+      docker('rmi', tag)
+    }
+  },
+  180_000
+)
+
+itDocker(
+  'reports a setup problem and leaves no container behind',
+  async () => {
+    expect(await runImage('alpine', ['true'], 60, 'nope')).toEqual({
+      status: 'failed',
+      logs: [],
+      error: `Setup failed: Commit "nope" was not found in "${repo}"`
+    })
+    const badImage = await runImage('agentbench.invalid/none', ['true'])
+    expect(badImage).toMatchObject({ status: 'failed', logs: [] })
+    expect(badImage.error).toMatch(/^Setup failed: .*docker create/)
+    expect(leftovers()).toBe('')
   },
   60_000
 )
