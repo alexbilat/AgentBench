@@ -71,7 +71,7 @@ it('keeps the logs and reports the problem when cleanup fails, and never waits f
 it('removes the container and temporary files when setup fails', async () => {
   failOn({ cp: new Error('disk full') })
   expect(await run()).toEqual({ status: 'failed', logs: [], error: 'Setup failed: disk full' })
-  expect(commands()).toEqual(['create', 'create', 'cp', 'rm'])
+  expect(commands()).toEqual(['create', 'cp', 'rm'])
   expect(tempDirExists()).toBe(false)
 })
 

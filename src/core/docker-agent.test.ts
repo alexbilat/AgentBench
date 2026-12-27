@@ -41,7 +41,8 @@ const run = (script: string, timeoutSeconds?: number): Promise<AgentRunOutput> =
   runImage('alpine', ['sh', '-c', script], timeoutSeconds)
 
 const itDocker = it.skipIf(!dockerIsRunning())
-const leftovers = (): string => docker('ps', '--all', '--quiet', '--filter', 'name=agentbench-')
+const leftovers = (): string =>
+  docker('ps', '--all', '--quiet', '--filter', 'name=agentbench-agent-')
 
 itDocker(
   'gives each run its own container, returns its output and removes it',
@@ -83,6 +84,7 @@ itDocker(
     expect(await run('sleep 20', 0.001)).toEqual({
       status: 'failed',
       logs: [],
+      patch: '',
       error: 'Stopped: exceeded the time limit'
     })
   },
@@ -111,7 +113,8 @@ itDocker(
         ...['echo 1', 'executable', 'sum.sh', '../../../etc/hostname'],
         ...PROMPT.split('\n').filter(Boolean),
         '1'
-      ]
+      ],
+      patch: ''
     })
   },
   60_000
@@ -220,7 +223,7 @@ itDocker(
 )
 
 itDocker(
-  'returns the changes made before a failure or timeout, and no patch without changes',
+  'returns the changes made before a failure or timeout, and an empty patch without changes',
   async () => {
     const [failed, stopped, unchanged] = await Promise.all([
       run('echo x >new; exit 3'),
@@ -230,7 +233,7 @@ itDocker(
     for (const result of [failed, stopped]) {
       expect(result).toMatchObject({ status: 'failed', patch: expect.stringContaining('+x\n') })
     }
-    expect(unchanged).toEqual({ status: 'succeeded', logs: [] })
+    expect(unchanged).toEqual({ status: 'succeeded', logs: [], patch: '' })
   },
   60_000
 )

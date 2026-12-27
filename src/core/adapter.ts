@@ -15,7 +15,7 @@ export interface AgentRunInput {
 
 export interface AgentRunOutput {
   status: 'succeeded' | 'failed'
-  /** Unified diff of the agent's changes, if it produced any. */
+  /** Unified diff of the agent's changes: empty if it made none, left out if they are unknown. */
   patch?: string
   logs: string[]
   error?: string
