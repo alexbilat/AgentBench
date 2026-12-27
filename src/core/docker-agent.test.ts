@@ -218,3 +218,30 @@ itDocker(
   },
   60_000
 )
+
+itDocker(
+  'returns the changes made before a failure or timeout, and no patch without changes',
+  async () => {
+    const [failed, stopped, unchanged] = await Promise.all([
+      run('echo x >new; exit 3'),
+      run('echo x >new; sleep 60', 3),
+      run('true')
+    ])
+    for (const result of [failed, stopped]) {
+      expect(result).toMatchObject({ status: 'failed', patch: expect.stringContaining('+x\n') })
+    }
+    expect(unchanged).toEqual({ status: 'succeeded', logs: [] })
+  },
+  60_000
+)
+
+itDocker(
+  'refuses to return a garbled patch',
+  async () => {
+    expect(await run(`printf 'caf\\351\\n' >latin1`)).toMatchObject({
+      status: 'failed',
+      error: expect.stringMatching(/^Could not collect the changes: .*utf-8/)
+    })
+  },
+  60_000
+)
