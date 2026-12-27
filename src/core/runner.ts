@@ -1,5 +1,6 @@
 import type { AgentAdapter, AgentRunOutput } from './adapter'
 import type { BenchmarkConfig } from './config'
+import { gradePatch } from './grader'
 import type { BenchmarkResult, RunResult } from './types'
 import { resolveCommit } from './workspace'
 
@@ -25,11 +26,13 @@ export async function runBenchmark(
   }
 
   const startedAt = now()
+  const { grading } = configSnapshot
   const task = structuredClone(configSnapshot.task)
   // A name such as HEAD could move during the benchmark. If it can't be resolved, each run says so.
   task.repository.commit = await resolveCommit(task.repository, AbortSignal.timeout(30_000)).catch(
     () => task.repository.commit
   )
+  const baselineGrading = grading ? await gradePatch(task, grading) : null
   const runs: RunResult[] = []
   // shortcut: competitors run one at a time; bounded concurrency is a later phase.
   for (const competitor of configSnapshot.competitors) {
@@ -49,16 +52,21 @@ export async function runBenchmark(
       }
     }
     const runEnd = now()
+    const { patch } = output
+    // Failed runs are graded too, because an agent can fix the code and then run out of time.
+    let patchGrading = patch === undefined ? null : baselineGrading
+    if (grading && patch) patchGrading = await gradePatch(task, grading, patch)
     runs.push({
       competitorId: competitor.id,
       adapterId: adapter.id,
       model: competitor.model,
       source: adapter.kind,
       status: output.status,
-      patch: output.patch ?? null,
+      patch: patch ?? null,
       logs: output.logs,
       error: output.error ?? null,
       metrics: output.metrics ?? {},
+      grading: patchGrading,
       startedAt: runStart.toISOString(),
       finishedAt: runEnd.toISOString(),
       durationMs: runEnd.getTime() - runStart.getTime()
@@ -69,6 +77,7 @@ export async function runBenchmark(
     benchmarkId: configSnapshot.id,
     configSnapshot,
     containsMockResults: runs.some((r) => r.source === 'mock'),
+    baselineGrading,
     runs,
     startedAt: startedAt.toISOString(),
     finishedAt: now().toISOString()
