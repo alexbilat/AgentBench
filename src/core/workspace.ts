@@ -7,6 +7,9 @@ import type { AgentRunInput } from './adapter'
 
 const exec = promisify(execFile)
 
+/** Where `prepareWorkspace` leaves the baseline's git folder, within its `dir`. */
+export const BASELINE_GIT_DIR = 'root/workspace/.git'
+
 /**
  * Prepares the task's files in the empty folder `dir` and returns them as a tar stream to unpack at
  * the container's root: the repository in /workspace, and the task details in /agentbench.
@@ -56,7 +59,7 @@ export async function prepareWorkspace(
 
   const root = join(dir, 'root')
   const repo = join(root, 'workspace')
-  const gitDir = join(repo, '.git')
+  const gitDir = join(dir, BASELINE_GIT_DIR)
   // The user's git settings, such as autocrlf, hooks and signing, must not affect the result.
   const isolated = {
     HOME: dir,
@@ -83,9 +86,10 @@ export async function prepareWorkspace(
   await inRepo('update-ref', 'HEAD', await inRepo('commit-tree', tree, '-m', 'Benchmark baseline'))
   await inRepo('repack', '-a', '-d', '--quiet')
   await rm(alternates)
-  // shortcut: submodules stay empty and LFS files stay pointers, fetch them when a benchmark needs it.
-  // shortcut: CRLF files committed despite a `text` attribute show as modified, as in any fresh clone;
-  // renormalize the baseline when a benchmark needs it.
+  // shortcut: submodules stay empty, with changes in them left out of the patch, and LFS files stay
+  // pointers; fetch them when a benchmark needs it.
+  // shortcut: CRLF files committed despite a `text` attribute show as modified, as in any fresh clone,
+  // and so appear in every patch; renormalize the baseline when a benchmark needs it.
   await inRepo('read-tree', 'HEAD')
 
   // `git archive` keeps executable bits and symlinks, which a checkout on Windows would lose.
