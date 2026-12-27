@@ -1,11 +1,11 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import type { AgentRunOutput } from './adapter'
 import { dockerAgent } from './docker-agent'
-import { commitFixture } from './git-fixture'
+import { commitFixture, git } from './git-fixture'
 
 const docker = (...args: string[]): string =>
   execFileSync('docker', args, { encoding: 'utf8', stdio: 'pipe' })
@@ -171,6 +171,50 @@ itDocker(
     expect(badImage).toMatchObject({ status: 'failed', logs: [] })
     expect(badImage.error).toMatch(/^Setup failed: .*docker create/)
     expect(leftovers()).toBe('')
+  },
+  60_000
+)
+
+itDocker(
+  'returns a patch that recreates every kind of change',
+  async () => {
+    const { status, patch } = await run(`
+      echo 'echo été 🙂' >>sum.sh; chmod -x sum.sh; rm -r sub .git; mkdir 'a dir'; ln -s ../sum.sh 'a dir/ln'
+      printf 'no newline' >'a dir/new'; chmod +x 'a dir/new'; printf '\\000\\377' >binary; : >empty
+      echo '*.big filter=lfs' >>.gitattributes; echo real >lfs.big
+      apk add --quiet git; git init --quiet empty-repo; echo x >empty-repo/file
+      git init --quiet repo; cd repo; echo x >file; git add .
+      git -c user.name=a -c user.email=a@a commit --quiet --message nested`)
+    expect(status).toBe('succeeded')
+
+    const file = join(repo, '.git/changes.patch')
+    writeFileSync(file, patch!)
+    git(repo, ['apply', '--cached', file])
+    try {
+      // `git` trims its output, so the content checks below ignore a final newline.
+      expect(
+        git(repo, ['diff', '--cached', '--no-renames', '--raw', '--abbrev=4']).split('\n')
+      ).toEqual(
+        [
+          /^:100644 100644 .* M\t.gitattributes$/,
+          /^:000000 120000 .* A\ta dir\/ln$/,
+          /^:000000 100755 .* A\ta dir\/new$/,
+          /^:000000 100644 .* A\tbinary$/,
+          /^:000000 100644 .* A\tempty$/,
+          /^:000000 100644 .* A\tempty-repo\/file$/,
+          /^:000000 100644 .* A\tlfs.big$/,
+          /^:000000 100644 .* A\trepo\/file$/,
+          /^:100644 000000 .* D\tsub\/inner.txt$/,
+          /^:100755 100644 .* M\tsum.sh$/
+        ].map((line) => expect.stringMatching(line))
+      )
+      expect(git(repo, ['show', ':sum.sh'])).toBe('echo 1\necho été 🙂')
+      expect(git(repo, ['show', ':lfs.big'])).toBe('real')
+      expect(git(repo, ['show', ':a dir/ln'])).toBe('../sum.sh')
+      expect(git(repo, ['cat-file', '-s', ':binary'])).toBe('2')
+    } finally {
+      git(repo, ['reset', '--quiet'])
+    }
   },
   60_000
 )
