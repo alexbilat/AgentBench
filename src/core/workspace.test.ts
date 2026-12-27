@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BenchmarkTask } from './config'
 import { commitFixture, git } from './git-fixture'
-import { prepareWorkspace, publicUrl } from './workspace'
+import { PatchError, prepareWorkspace, publicUrl } from './workspace'
 
 let temp: string
 let repo: string
@@ -29,12 +29,13 @@ interface Prepared {
   git: (...args: string[]) => string
 }
 
-async function prepare(task: Partial<BenchmarkTask> = {}): Promise<Prepared> {
+async function prepare(task: Partial<BenchmarkTask> = {}, patch?: string): Promise<Prepared> {
   const dir = fs.mkdtempSync(join(temp, 'out-'))
   const input = {
     task: { prompt: 'p', repository: { path: repo, commit: 'HEAD' }, ...task },
     competitor: { id: 'c', adapter: 'docker', model: 'm' },
-    limits: { timeoutSeconds: 5 }
+    limits: { timeoutSeconds: 5 },
+    patch
   }
   const chunks: Buffer[] = []
   for await (const chunk of await prepareWorkspace(input, dir, AbortSignal.timeout(60_000))) {
@@ -132,6 +133,26 @@ it.each([
   ['', null]
 ])('publicUrl(%j) is %j', (remote, expected) => {
   expect(publicUrl(remote)).toBe(expected)
+})
+
+const newFile = (path: string): string =>
+  `diff --git a/${path} b/${path}\nnew file mode 100755\n--- /dev/null\n+++ b/${path}\n@@ -0,0 +1 @@\n+x\n`
+
+it('applies a patch to the committed files', async () => {
+  const before = snapshot()
+  const edit = '--- a/sum.sh\n+++ b/sum.sh\n@@ -1 +1 @@\n-echo 1\n+echo 2\n'
+  const { list, read, git } = await prepare({}, edit + newFile('new.sh'))
+  expect(read('workspace/sum.sh')).toBe('echo 2\n')
+  expect(list).toMatch(/^-rwx.* workspace\/new\.sh$/m)
+  expect(git('rev-list', '--all', '--count')).toBe('1')
+  expect(snapshot()).toEqual(before)
+})
+
+it('rejects a patch that does not fit or writes outside the repository', async () => {
+  const stale = '--- a/sum.sh\n+++ b/sum.sh\n@@ -1 +1 @@\n-other\n+echo 2\n'
+  for (const patch of ['nonsense', stale, newFile('../out'), newFile('.git/hooks/x')]) {
+    await expect(prepare({}, patch)).rejects.toThrow(PatchError)
+  }
 })
 
 it('explains a bad path, folder or commit', async () => {

@@ -4,11 +4,47 @@ import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs
 import { join, posix, sep } from 'node:path'
 import { promisify } from 'node:util'
 import type { AgentRunInput } from './adapter'
+import type { BenchmarkTask } from './config'
 
 const exec = promisify(execFile)
 
 /** Where `prepareWorkspace` leaves the baseline's git folder, within its `dir`. */
 export const BASELINE_GIT_DIR = 'root/workspace/.git'
+
+export type WorkspaceInput = Pick<AgentRunInput, 'task'> &
+  Partial<AgentRunInput> & {
+    /** Changes to apply to the repository first. */
+    patch?: string
+  }
+
+/** The patch does not fit the repository, as opposed to a problem with the setup. */
+export class PatchError extends Error {}
+
+async function runGit(
+  args: string[],
+  extraEnv: Record<string, string>,
+  signal: AbortSignal
+): Promise<string> {
+  // Inherited GIT_* variables, such as GIT_DIR inside a git hook, would redirect these commands.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)))
+  const options = { env: { ...env, ...extraEnv }, signal, killSignal: 'SIGKILL' as const }
+  return (await exec('git', args, options)).stdout.replace(/\n$/, '')
+}
+
+// Replacement refs would swap in other content, and a lazy fetch would write to the source.
+const READ_ONLY = { GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' }
+
+/** Returns the full id of `commit`, which can be a name that moves, such as HEAD. */
+export async function resolveCommit(
+  { path, commit }: BenchmarkTask['repository'],
+  signal: AbortSignal
+): Promise<string> {
+  const args = ['rev-parse', '--verify', '--quiet', '--end-of-options', `${commit}^{commit}`]
+  const sha = await runGit(['-C', path, ...args], READ_ONLY, signal).catch(() => '')
+  // A commit such as "^HEAD" resolves to "^<sha>".
+  if (!/^[0-9a-f]+$/.test(sha)) throw new Error(`Commit "${commit}" was not found in "${path}"`)
+  return sha
+}
 
 /**
  * Prepares the task's files in the empty folder `dir` and returns them as a tar stream to unpack at
@@ -16,24 +52,16 @@ export const BASELINE_GIT_DIR = 'root/workspace/.git'
  * Only reads the source repository. `dir` must exist until the stream has been consumed.
  */
 export async function prepareWorkspace(
-  { task, competitor, limits }: AgentRunInput,
+  { task, competitor, limits, patch }: WorkspaceInput,
   dir: string,
   signal: AbortSignal
 ): Promise<AsyncIterable<Buffer>> {
   const { path, commit } = task.repository
-  // Inherited GIT_* variables, such as GIT_DIR inside a git hook, would redirect these commands.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)))
-  const git = async (args: string[], extraEnv: Record<string, string>): Promise<string> => {
-    const options = { env: { ...env, ...extraEnv }, signal, killSignal: 'SIGKILL' as const }
-    return (await exec('git', args, options)).stdout.replace(/\n$/, '')
-  }
-
   const source = await realpath(path).catch(() => {
     throw new Error(`Repository path "${path}" does not exist`)
   })
-  // Replacement refs would swap in other content, and a lazy fetch would write to the source.
-  const readOnly = { GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' }
-  const inSource = (...args: string[]): Promise<string> => git(['-C', source, ...args], readOnly)
+  const inSource = (...args: string[]): Promise<string> =>
+    runGit(['-C', source, ...args], READ_ONLY, signal)
 
   const [objects, folder] = (
     await inSource(
@@ -46,15 +74,7 @@ export async function prepareWorkspace(
       throw new Error(`Cannot read a git repository at "${path}": ${err.stderr || err.message}`)
     })
   ).split('\n')
-  const sha = await inSource(
-    'rev-parse',
-    '--verify',
-    '--quiet',
-    '--end-of-options',
-    `${commit}^{commit}`
-  ).catch(() => '')
-  // A commit such as "^HEAD" resolves to "^<sha>".
-  if (!/^[0-9a-f]+$/.test(sha)) throw new Error(`Commit "${commit}" was not found in "${path}"`)
+  const sha = await resolveCommit(task.repository, signal)
   const origin = await inSource('config', '--get', 'remote.origin.url').catch(() => '')
 
   const root = join(dir, 'root')
@@ -71,7 +91,8 @@ export async function prepareWorkspace(
     GIT_COMMITTER_NAME: 'AgentBench',
     GIT_COMMITTER_EMAIL: 'agentbench@localhost'
   }
-  const inRepo = (...args: string[]): Promise<string> => git(['-C', repo, ...args], isolated)
+  const inRepo = (...args: string[]): Promise<string> =>
+    runGit(['-C', repo, ...args], isolated, signal)
 
   await mkdir(repo, { recursive: true })
   const format = `--object-format=${sha.length === 64 ? 'sha256' : 'sha1'}`
@@ -80,9 +101,21 @@ export async function prepareWorkspace(
   const alternates = join(gitDir, 'objects/info/alternates')
   await mkdir(join(gitDir, 'objects/info'), { recursive: true })
   await writeFile(alternates, `${objects}\n`)
-  const tree = await inRepo('rev-parse', '--verify', '--quiet', `${sha}:${folder}`).catch(() => {
+  let tree = await inRepo('rev-parse', '--verify', '--quiet', `${sha}:${folder}`).catch(() => {
     throw new Error(`Repository path "${path}" does not exist at commit "${commit}"`)
   })
+  if (patch) {
+    const patchFile = join(dir, 'changes.patch')
+    await writeFile(patchFile, patch)
+    await inRepo('read-tree', tree)
+    // shortcut: git on Windows refuses names such as `a:b`, apply the patch in a container when a
+    // benchmark needs them.
+    await inRepo('apply', '--cached', patchFile).catch((err: Error & { stderr?: string }) => {
+      if (signal.aborted) throw err
+      throw new PatchError(`The patch could not be applied: ${err.stderr || err.message}`)
+    })
+    tree = await inRepo('write-tree')
+  }
   await inRepo('update-ref', 'HEAD', await inRepo('commit-tree', tree, '-m', 'Benchmark baseline'))
   await inRepo('repack', '-a', '-d', '--quiet')
   await rm(alternates)
@@ -108,8 +141,8 @@ export async function prepareWorkspace(
     prompt: task.prompt,
     repository: { url: publicUrl(origin), requestedCommit: commit, commit: sha },
     links: task.links ?? [],
-    model: competitor.model,
-    timeLimitSeconds: limits.timeoutSeconds,
+    model: competitor?.model,
+    timeLimitSeconds: limits?.timeoutSeconds,
     workspace: '/workspace'
   }
   await mkdir(join(root, 'agentbench'))
