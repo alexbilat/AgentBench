@@ -14,19 +14,25 @@ vi.mock('node:child_process', async () => {
     Object.assign(docker(args, options), { child: { stdin: new PassThrough().resume() } })
   return { execFile: Object.assign(vi.fn(), { [promisify.custom]: promisified }) }
 })
-vi.mock('./workspace', () => ({ prepareWorkspace: vi.fn() }))
+vi.mock('./workspace', () => ({ BASELINE_GIT_DIR: 'git', prepareWorkspace: vi.fn() }))
+
+/** Only the patch is read as bytes. */
+const success = (options: object): object => ({
+  stdout: 'encoding' in options ? Buffer.from('') : '',
+  stderr: ''
+})
 
 beforeEach(() => {
-  docker.mockReset().mockResolvedValue({ stdout: '', stderr: '' })
+  docker.mockReset().mockImplementation(async (_args, options) => success(options))
   vi.mocked(prepareWorkspace)
     .mockReset()
     .mockImplementation(async () => Readable.from([]))
 })
 
 const failOn = (failures: Record<string, Error>): void => {
-  docker.mockImplementation(async ([command]) => {
+  docker.mockImplementation(async ([command], options) => {
     if (failures[command]) throw failures[command]
-    return { stdout: '', stderr: '' }
+    return success(options)
   })
 }
 const run = (): Promise<AgentRunOutput> =>
@@ -65,7 +71,21 @@ it('keeps the logs and reports the problem when cleanup fails, and never waits f
 it('removes the container and temporary files when setup fails', async () => {
   failOn({ cp: new Error('disk full') })
   expect(await run()).toEqual({ status: 'failed', logs: [], error: 'Setup failed: disk full' })
-  expect(commands()).toEqual(['create', 'cp', 'rm'])
+  expect(commands()).toEqual(['create', 'create', 'cp', 'rm'])
+  expect(tempDirExists()).toBe(false)
+})
+
+it('fails the run but keeps its logs when the changes cannot be collected', async () => {
+  docker.mockImplementation(async ([command], options) => {
+    if (command === 'stop') throw new Error('daemon stalled')
+    return command === 'start' ? { stdout: 'evidence\n', stderr: '' } : success(options)
+  })
+  expect(await run()).toEqual({
+    status: 'failed',
+    logs: ['evidence'],
+    error: 'Could not collect the changes: daemon stalled'
+  })
+  expect(commands().at(-1)).toBe('rm')
   expect(tempDirExists()).toBe(false)
 })
 

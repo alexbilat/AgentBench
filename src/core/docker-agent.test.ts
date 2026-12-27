@@ -124,6 +124,7 @@ itDocker(
     const script = [
       ...['id -un', 'git status --porcelain', 'git log --format=%s --all', 'git fsck --full'],
       ...['git config user.name a', 'git config user.email a@a', 'echo 2 >>sum.sh', 'touch new'],
+      'mkdir /tmp/git',
       ...['git add .', 'git commit --quiet --message change', 'git diff --name-status HEAD~']
     ].join(' && ')
     // This image has a non-root user, and another repository where the workspace goes.
@@ -133,6 +134,7 @@ itDocker(
       'RUN adduser -D -u 4321 tester && mkdir /workspace && cd /workspace && git init',
       'RUN cd /workspace && echo old >answer && echo old >stale && git add answer',
       'RUN cd /workspace && git -c user.name=a -c user.email=a@a commit -m old && git tag old',
+      'VOLUME /tmp',
       'USER tester'
     ].join('\n')
     execFileSync('docker', ['build', '--quiet', '--tag', tag, '-'], {
@@ -146,7 +148,8 @@ itDocker(
       ]) {
         expect(await runImage(image, ['-c', `alias.check=!${script}`, 'check'])).toEqual({
           status: 'succeeded',
-          logs: [user, 'Benchmark baseline', 'A\tnew', 'M\tsum.sh']
+          logs: [user, 'Benchmark baseline', 'A\tnew', 'M\tsum.sh'],
+          patch: expect.stringMatching(/b\/new\n[^]*\+2\n/)
         })
       }
     } finally {
