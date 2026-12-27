@@ -66,6 +66,18 @@ describe('parseConfig', () => {
     ])
   })
 
+  it('accepts optional grading, with an image that cannot act as a docker option', () => {
+    const c = validConfig()
+    c.grading = { image: 'node:24-alpine', command: 'node check.js', timeoutSeconds: 60 }
+    expect(parseConfig(c).grading).toEqual(c.grading)
+    c.grading = { image: '--privileged', command: ' ', timeoutSeconds: 0 }
+    expect(problemsOf(c)).toEqual([
+      'grading.image: Must be an image name',
+      'grading.command: Must be a non-empty string',
+      expect.stringMatching(/^grading\.timeoutSeconds: /)
+    ])
+  })
+
   it('requires at least two competitors', () => {
     const c = validConfig()
     c.competitors.pop()

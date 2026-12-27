@@ -3,6 +3,9 @@ import { z } from 'zod'
 
 const nonEmpty = z.string().trim().min(1, 'Must be a non-empty string')
 
+/** A leading dash would make it a docker option. */
+export const imageName = z.string().regex(/^[^-\s]\S*$/, 'Must be an image name')
+
 /** A public page. Links are shown to the agent and kept in results, so they must not hold secrets. */
 const link = z
   .url({ protocol: /^https?$/, error: 'Must be an http(s) URL', abort: true })
@@ -35,7 +38,16 @@ export const benchmarkConfigSchema = z
     competitors: z.array(competitorSchema).min(2, 'A benchmark needs at least 2 competitors'),
     limits: z.strictObject({
       timeoutSeconds: z.number().int().positive()
-    })
+    }),
+    /** How to test each competitor's changes. Runs aren't graded without it. */
+    grading: z
+      .strictObject({
+        image: imageName,
+        /** A shell command, run in the repository. Exit code 0 means the changes pass. */
+        command: nonEmpty,
+        timeoutSeconds: z.number().int().positive()
+      })
+      .optional()
   })
   .superRefine((config, ctx) => {
     const seen = new Set<string>()
@@ -54,6 +66,7 @@ export const benchmarkConfigSchema = z
 export type BenchmarkConfig = z.infer<typeof benchmarkConfigSchema>
 export type Competitor = BenchmarkConfig['competitors'][number]
 export type BenchmarkTask = BenchmarkConfig['task']
+export type BenchmarkGrading = NonNullable<BenchmarkConfig['grading']>
 export type BenchmarkLimits = BenchmarkConfig['limits']
 
 export class ConfigError extends Error {
