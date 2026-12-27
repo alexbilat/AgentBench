@@ -1,6 +1,7 @@
 import type { AgentAdapter, AgentRunOutput } from './adapter'
 import type { BenchmarkConfig } from './config'
 import type { BenchmarkResult, RunResult } from './types'
+import { resolveCommit } from './workspace'
 
 export interface RunOptions {
   /** Injectable clock so results can be reproduced exactly in tests. */
@@ -24,6 +25,11 @@ export async function runBenchmark(
   }
 
   const startedAt = now()
+  const task = structuredClone(configSnapshot.task)
+  // A name such as HEAD could move during the benchmark. If it can't be resolved, each run says so.
+  task.repository.commit = await resolveCommit(task.repository, AbortSignal.timeout(30_000)).catch(
+    () => task.repository.commit
+  )
   const runs: RunResult[] = []
   // shortcut: competitors run one at a time; bounded concurrency is a later phase.
   for (const competitor of configSnapshot.competitors) {
@@ -32,7 +38,7 @@ export async function runBenchmark(
     let output: AgentRunOutput
     try {
       output = await adapter.run(
-        structuredClone({ task: configSnapshot.task, competitor, limits: configSnapshot.limits })
+        structuredClone({ task, competitor, limits: configSnapshot.limits })
       )
     } catch (err) {
       // One crashing agent must not abort the whole benchmark.

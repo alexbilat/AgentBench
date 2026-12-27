@@ -1,6 +1,10 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { AgentAdapter, AgentRunInput } from './adapter'
 import { parseConfig, type BenchmarkConfig } from './config'
+import { commitFixture, git } from './git-fixture'
 import { mockAgents } from './mock-agents'
 import { runBenchmark } from './runner'
 
@@ -80,6 +84,30 @@ describe('runBenchmark', () => {
 
     const realOnly = await runBenchmark(config(['fake-real', 'fake-real']), [fakeReal])
     expect(realOnly.containsMockResults).toBe(false)
+  })
+
+  it('gives every competitor the same commit, even when HEAD moves', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'agentbench-test-'))
+    try {
+      const sha = commitFixture(repo)
+      const received: string[] = []
+      const committing: AgentAdapter = {
+        id: 'committing',
+        kind: 'mock',
+        async run({ task }) {
+          received.push(task.repository.commit)
+          git(repo, ['commit', '--allow-empty', '--message', 'during the run'])
+          return { status: 'succeeded', logs: [] }
+        }
+      }
+      const c = config(['committing', 'committing'])
+      c.task.repository = { path: repo, commit: 'HEAD' }
+      const result = await runBenchmark(c, [committing])
+      expect(received).toEqual([sha, sha])
+      expect(result.configSnapshot.task.repository.commit).toBe('HEAD')
+    } finally {
+      rmSync(repo, { recursive: true, force: true, maxRetries: 10 })
+    }
   })
 
   it('keeps a snapshot independent of later caller mutations', async () => {
