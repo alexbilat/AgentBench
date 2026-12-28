@@ -2,21 +2,11 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { afterAll, beforeAll, expect } from 'vitest'
 import type { AgentRunOutput } from './adapter'
 import { dockerAgent } from './docker-agent'
+import { docker, itDocker } from './docker-fixture'
 import { commitFixture, git } from './git-fixture'
-
-const docker = (...args: string[]): string =>
-  execFileSync('docker', args, { encoding: 'utf8', stdio: 'pipe' })
-
-function dockerIsRunning(): boolean {
-  try {
-    return docker('info', '--format', '{{.OSType}}').trim() === 'linux'
-  } catch {
-    return false
-  }
-}
 
 let repo: string
 beforeAll(() => {
@@ -40,7 +30,6 @@ const runImage = (
 const run = (script: string, timeoutSeconds?: number): Promise<AgentRunOutput> =>
   runImage('alpine', ['sh', '-c', script], timeoutSeconds)
 
-const itDocker = it.skipIf(!dockerIsRunning())
 const leftovers = (): string =>
   docker('ps', '--all', '--quiet', '--filter', 'name=agentbench-agent-')
 

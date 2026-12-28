@@ -1,8 +1,8 @@
-import { ElectronAPI } from '@electron-toolkit/preload'
+// Makes this file a module, which `declare global` needs.
+export {}
 
 declare global {
   interface Window {
-    electron: ElectronAPI
     api: {
       getVersion: () => Promise<string>
     }

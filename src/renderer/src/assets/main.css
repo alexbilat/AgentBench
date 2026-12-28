@@ -511,16 +511,13 @@ main > .empty {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  margin-bottom: 12px;
 }
 
 .page-header p,
 .section-head p {
   margin-top: 4px;
   color: var(--text-2);
-}
-
-.section-head {
-  margin-bottom: 12px;
 }
 
 .section-head h2 .tag {
@@ -567,7 +564,7 @@ thead th {
   position: relative;
 }
 
-.list tbody tr:hover :is(td, .row-link) {
+.list tbody tr:hover td {
   color: var(--text);
 }
 
@@ -1122,7 +1119,6 @@ pre:focus-visible {
 
 .log .message {
   max-width: 68ch;
-  color: var(--text);
   text-wrap: pretty;
 }
 
@@ -1301,7 +1297,6 @@ pre {
 }
 
 .compare td {
-  color: var(--text-2);
   font: 13px var(--mono);
 }
 
@@ -1321,14 +1316,6 @@ pre {
 .compare .better {
   color: var(--text);
   font-weight: 600;
-}
-
-.compare td.passed {
-  color: var(--success);
-}
-
-.compare td.failed {
-  color: var(--danger);
 }
 
 .compare td:last-child {

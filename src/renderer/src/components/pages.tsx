@@ -12,21 +12,20 @@ interface Props {
   onNavigate: Navigate
 }
 
-function NewButton({ onNavigate }: { onNavigate: Navigate }): React.JSX.Element {
-  return (
-    <button
-      className="primary"
-      onClick={() => onNavigate({ page: 'benchmark', id: 'new', tab: 'setup' })}
-    >
-      <Plus />
-      New benchmark
-    </button>
-  )
-}
-
 function NoBenchmarks({ onNavigate }: { onNavigate: Navigate }): React.JSX.Element {
   return (
-    <EmptyState title="No benchmarks yet" actions={<NewButton onNavigate={onNavigate} />}>
+    <EmptyState
+      title="No benchmarks yet"
+      actions={
+        <button
+          className="primary"
+          onClick={() => onNavigate({ page: 'benchmark', id: 'new', tab: 'setup' })}
+        >
+          <Plus />
+          New benchmark
+        </button>
+      }
+    >
       Give two or more coding agents the same repository task and compare what they do.
     </EmptyState>
   )

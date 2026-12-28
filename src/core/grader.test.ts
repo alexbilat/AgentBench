@@ -1,24 +1,12 @@
-import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect } from 'vitest'
 import type { AgentAdapter } from './adapter'
 import { loadConfig, type BenchmarkGrading } from './config'
+import { docker, itDocker } from './docker-fixture'
 import { gradePatch } from './grader'
 import { mockAgents } from './mock-agents'
 import { runBenchmark } from './runner'
 
-const docker = (...args: string[]): string =>
-  execFileSync('docker', args, { encoding: 'utf8', stdio: 'pipe' })
-
-function dockerIsRunning(): boolean {
-  try {
-    return docker('info', '--format', '{{.OSType}}').trim() === 'linux'
-  } catch {
-    return false
-  }
-}
-
-const itDocker = it.skipIf(!dockerIsRunning())
 const example = await loadConfig(join(__dirname, '../../examples/basic/benchmark.json'))
 const grading = { image: 'node:24-alpine', command: 'node check.js', timeoutSeconds: 60 }
 
